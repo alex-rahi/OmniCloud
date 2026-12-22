@@ -3,6 +3,86 @@ A multi-cloud enterprise architecture proof of concept with **OmniWorkspace**, a
 
 **Status: local proof of concept; no live cloud deployment, cost or availability claim.**
 
+## Multi-cloud architecture
+
+The following diagrams show the **target architecture**, not a live deployment. Cloudflare monitors each origin's HTTPS readiness endpoint and selects an eligible pool in priority order. Database promotion and fencing must be completed independently before a standby becomes ready.
+
+```mermaid
+flowchart TB
+    U["Users"] --> CF["Cloudflare<br/>DNS · CDN · WAF · Global Load Balancer"]
+    CF -->|"Priority 1"| ALB
+    CF -. "Priority 2 · Failover" .-> AG
+    CF -. "Priority 3 · Failover" .-> GLB
+
+    subgraph AWS["AWS · Primary"]
+      direction TB
+      ALB["Application Load Balancer"] --> EKS["EKS · Kubernetes"]
+      EKS --> APPA["Next.js + FastAPI"]
+      APPA --> RDS["RDS PostgreSQL"]
+      APPA --> S3["S3 Object Storage"]
+      APPA --> RA["ElastiCache · Redis"]
+    end
+    subgraph AZ["Microsoft Azure · Secondary"]
+      direction TB
+      AG["Application Gateway"] --> AKS["AKS · Kubernetes"]
+      AKS --> APPZ["Next.js + FastAPI"]
+      APPZ --> AZDB["Azure PostgreSQL"]
+      APPZ --> BLOB["Blob Storage"]
+      APPZ --> RZ["Azure Managed Redis"]
+    end
+    subgraph GCP["Google Cloud · Tertiary"]
+      direction TB
+      GLB["Cloud Load Balancing"] --> GKE["GKE · Kubernetes"]
+      GKE --> APPG["Next.js + FastAPI"]
+      APPG --> SQL["Cloud SQL PostgreSQL"]
+      APPG --> GCS["Cloud Storage"]
+      APPG --> RG["Memorystore · Redis"]
+    end
+
+    RDS -. "Proposed replication" .-> AZDB
+    RDS -. "Proposed replication" .-> SQL
+    EKS -. metrics .-> OBS["Prometheus · Grafana · OpenTelemetry"]
+    AKS -. metrics .-> OBS
+    GKE -. metrics .-> OBS
+
+    classDef edge fill:#fff0d9,stroke:#e58a16,color:#6b3600
+    classDef aws fill:#fff5e5,stroke:#d97706,color:#623800
+    classDef azure fill:#e7f3ff,stroke:#1674c9,color:#103c6a
+    classDef gcp fill:#e7f7ec,stroke:#22834b,color:#17482b
+    classDef obs fill:#f0eaff,stroke:#7856b8,color:#43286e
+    class CF edge
+    class ALB,EKS,APPA,RDS,S3,RA aws
+    class AG,AKS,APPZ,AZDB,BLOB,RZ azure
+    class GLB,GKE,APPG,SQL,GCS,RG gcp
+    class OBS obs
+```
+
+## CI/CD and GitOps delivery
+
+```mermaid
+flowchart TD
+    DEV["Developer"] --> GIT["GitHub · Source Code"]
+    GIT --> CI["GitHub Actions · Test · Scan · Build"]
+    CI --> IMG["Docker Images · Immutable Digests"]
+    IMG --> ECR["Amazon ECR"]
+    IMG --> ACR["Azure ACR"]
+    IMG --> GAR["Google Artifact Registry"]
+    CI --> CONFIG["Reviewed GitOps Configuration"]
+    CONFIG --> ARGO["Argo CD · Helm"]
+    ARGO --> EKS["AWS EKS"]
+    ARGO --> AKS["Azure AKS"]
+    ARGO --> GKE["Google GKE"]
+    ECR -. Image pull .-> EKS
+    ACR -. Image pull .-> AKS
+    GAR -. Image pull .-> GKE
+    TF["Terraform · Infrastructure as Code"] -. Provisioning .-> EKS
+    TF -. Provisioning .-> AKS
+    TF -. Provisioning .-> GKE
+    TF -. Provisioning .-> CF["Cloudflare · Load Balancing"]
+```
+
+The image publishing and infrastructure provisioning paths are proposed release steps; the repository's manual validation workflow does not execute them.
+
 ## Run locally
 Install Docker Compose, copy .env.example to .env, and replace both password placeholders with unique local-only secrets (use URL-safe characters for the PostgreSQL password). Then run:
 
