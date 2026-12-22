@@ -1,0 +1,26 @@
+cloud: local
+simulationEnabled: false
+writeRoleConfirmed: false
+requireWriteRole: true
+frontend:
+  image: ""
+  replicas: 2
+backend:
+  image: ""
+  replicas: 2
+  secretName: omniworkspace-runtime
+  objectProvider: local
+  objectBucket: ""
+  azureStorageUrl: ""
+  serviceAccountName: default
+ingress:
+  enabled: false
+  className: ""
+  hostname: workspace.example.invalid
+  annotations: {}
+  tlsSecret: ""
+autoscaling:
+  enabled: true
+  min: 2
+  max: 5
+  cpu: 70

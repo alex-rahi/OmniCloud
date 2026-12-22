@@ -1,0 +1,14 @@
+# Allow intra-namespace backend traffic. External ingress controllers must be
+# explicitly added before enabling ingress; do not expose metrics on public ingress.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: backend-ingress
+spec:
+  podSelector: {matchLabels: {app: backend}}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector: {}
+      ports:
+        - {protocol: TCP, port: 8000}

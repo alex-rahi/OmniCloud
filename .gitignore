@@ -1,0 +1,12 @@
+.env
+.env.local
+data/
+__pycache__/
+*.pyc
+node_modules/
+.next/
+.terraform/
+*.tfstate*
+*.tfplan
+*.auto.tfvars
+!*.example

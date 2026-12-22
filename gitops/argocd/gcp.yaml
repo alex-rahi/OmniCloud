@@ -1,0 +1,18 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: omniworkspace-gcp
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/alex-rahi/OmniCloud.git
+    targetRevision: main
+    path: helm/omnicloud
+    helm:
+      valueFiles: [values-gcp.yaml]
+  destination:
+    name: gcp
+    namespace: omniworkspace
+  syncPolicy:
+    syncOptions: [CreateNamespace=true]

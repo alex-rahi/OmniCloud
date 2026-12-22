@@ -1,0 +1,7 @@
+cloud: gcp
+backend:
+  objectProvider: gcp
+  objectBucket: ""
+  serviceAccountName: omniworkspace
+ingress:
+  enabled: false

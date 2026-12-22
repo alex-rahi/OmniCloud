@@ -1,0 +1,93 @@
+{
+  "terraform": {
+    "required_version": ">= 1.5.0",
+    "required_providers": {
+      "cloudflare": {
+        "source": "cloudflare/cloudflare",
+        "version": "~> 4.0"
+      }
+    }
+  },
+  "variable": {
+    "enable_billable_resources": {
+      "type": "bool",
+      "default": false
+    },
+    "account_id": {
+      "type": "string"
+    },
+    "zone_id": {
+      "type": "string"
+    },
+    "hostname": {
+      "type": "string"
+    },
+    "origins": {
+      "type": "map(string)"
+    }
+  },
+  "resource": {
+    "terraform_data": {
+      "approval": {
+        "lifecycle": {
+          "precondition": [
+            {
+              "condition": "${var.enable_billable_resources}",
+              "error_message": "Review-only blueprint. Billable provisioning is disabled by default."
+            }
+          ]
+        }
+      }
+    },
+    "cloudflare_load_balancer_monitor": {
+      "ready": {
+        "depends_on": [
+          "terraform_data.approval"
+        ],
+        "account_id": "${var.account_id}",
+        "type": "https",
+        "method": "GET",
+        "path": "/health/ready",
+        "expected_codes": "200",
+        "interval": 60,
+        "timeout": 5,
+        "retries": 2
+      }
+    },
+    "cloudflare_load_balancer_pool": {
+      "clouds": {
+        "depends_on": [
+          "terraform_data.approval"
+        ],
+        "for_each": "${var.origins}",
+        "account_id": "${var.account_id}",
+        "name": "${each.key}",
+        "monitor": "${cloudflare_load_balancer_monitor.ready.id}",
+        "minimum_origins": 1,
+        "origins": [
+          {
+            "name": "${each.key}",
+            "address": "${each.value}"
+          }
+        ]
+      }
+    },
+    "cloudflare_load_balancer": {
+      "main": {
+        "depends_on": [
+          "terraform_data.approval"
+        ],
+        "zone_id": "${var.zone_id}",
+        "name": "${var.hostname}",
+        "default_pool_ids": [
+          "${cloudflare_load_balancer_pool.clouds[\"aws\"].id}",
+          "${cloudflare_load_balancer_pool.clouds[\"azure\"].id}",
+          "${cloudflare_load_balancer_pool.clouds[\"gcp\"].id}"
+        ],
+        "fallback_pool_id": "${cloudflare_load_balancer_pool.clouds[\"gcp\"].id}",
+        "proxied": true,
+        "steering_policy": "off"
+      }
+    }
+  }
+}

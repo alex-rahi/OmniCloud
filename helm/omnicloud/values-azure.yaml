@@ -1,0 +1,7 @@
+cloud: azure
+backend:
+  objectProvider: azure
+  objectBucket: ""
+  serviceAccountName: omniworkspace
+ingress:
+  enabled: false

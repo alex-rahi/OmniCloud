@@ -1,0 +1,29 @@
+name: Validate proof of concept (manual)
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: pip install -r backend/requirements.txt pyyaml
+      - run: python -m unittest discover -s tests -v
+        working-directory: backend
+      - uses: actions/setup-node@v4
+        with: {node-version: "22"}
+      - run: npm install --no-audit --no-fund && npm run build
+        working-directory: frontend
+      - uses: hashicorp/setup-terraform@v3
+      - name: Validate Terraform without applying
+        run: |
+          for d in infrastructure/terraform/*; do
+            terraform -chdir="$d" init -backend=false -input=false
+            terraform -chdir="$d" validate
+          done
+      - uses: azure/setup-helm@v4
+      - run: helm lint helm/omnicloud --set frontend.image=example.invalid/frontend:review --set backend.image=example.invalid/backend:review
+      - run: python scripts/validate.py
