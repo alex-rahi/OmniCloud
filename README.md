@@ -57,6 +57,82 @@ flowchart TB
     class OBS obs
 ```
 
+## Routing strategy and automatic failover
+
+OmniCloud is designed around a **priority-based active-passive routing strategy with health-based automatic failover**. Cloudflare acts as the independent global traffic manager in front of AWS, Azure and Google Cloud (GCP).
+
+A routing strategy is a policy that determines which destination receives incoming traffic. In an active-passive deployment, the primary environment receives production traffic while secondary and tertiary environments remain on standby until they are needed.
+
+| Priority | Cloud provider | Ingress | Kubernetes | Normal operating role |
+| --- | --- | --- | --- | --- |
+| 1 | AWS | Application Load Balancer (ALB) | EKS | Active / primary |
+| 2 | Azure | Application Gateway | AKS | Passive / secondary |
+| 3 | GCP | HTTPS Load Balancer | GKE | Passive / tertiary |
+
+### Health-based traffic steering
+
+The intended traffic path is **End user → Cloudflare Global Load Balancer → selected cloud's application ingress → Kubernetes application workloads**.
+
+Cloudflare determines which cloud origin should receive traffic. Each provider's application ingress distributes requests to its local application workloads. The application remains accessible through the same public hostname when the selected cloud origin changes.
+
+The [Cloudflare Terraform blueprint](infrastructure/terraform/cloudflare/main.tf.json) defines origin pools in AWS → Azure → GCP order and sets the steering policy to `off` (ordered pool failover). The intended health monitor configuration is:
+
+| Monitor setting | Configured value |
+| --- | --- |
+| Protocol | HTTPS |
+| Request method | GET |
+| Readiness endpoint | `/health/ready` |
+| Expected HTTP response | 200 OK |
+| Check interval | 60 seconds |
+| Request timeout | 5 seconds |
+| Retries | 2 additional attempts |
+| Minimum healthy origins per pool | 1 |
+
+A successful readiness response indicates that the application is available to serve requests. An unexpected response code, such as HTTP 503, or a timeout indicates a failed check. Cloudflare evaluates origin and pool health and diverts traffic from an unhealthy active pool to the next healthy pool in order. The configured interval is not a guaranteed recovery time.
+
+### Failover sequence
+
+1. **Normal operation:** Cloudflare sends application traffic to AWS while monitoring all configured origins.
+2. **Failure detection:** The AWS readiness endpoint fails its configured health criteria.
+3. **Standby readiness:** The disaster recovery process must independently verify data availability, fence the old database writer, and safely promote the standby database as needed.
+4. **Secondary activation:** If Azure is ready, Cloudflare can direct traffic to Azure instead of AWS.
+5. **Tertiary activation:** If Azure is unavailable, the next ready origin is GCP.
+6. **Recovery and failback:** Returning traffic to a recovered primary must be coordinated with database readiness and safe writer ownership.
+
+```mermaid
+flowchart TD
+    CF[Cloudflare Global Load Balancer] --> A{AWS pool healthy?}
+    A -->|Yes| AWS[AWS primary]
+    A -->|No| B{Azure pool healthy?}
+    B -->|Yes| AZ[Azure secondary]
+    B -->|No| C{GCP pool healthy?}
+    C -->|Yes| GCP[GCP tertiary]
+    C -->|No| FAIL[All pools unhealthy / last-resort fallback]
+```
+
+**Last-resort behavior:** GCP is also the configured Cloudflare fallback pool. If every pool is unhealthy, traffic may still be sent to GCP regardless of its monitor status; requests may fail. The fallback designation does not make an unavailable application healthy. A production implementation must ensure applications reject unsafe requests and coordinate failback before making a recovered writer eligible.
+
+### Routing strategy comparison
+
+| Strategy | Description |
+| --- | --- |
+| Active-passive | One active environment serves normal traffic; standby environments take over when eligible. |
+| Active-active | Multiple environments serve production traffic simultaneously. |
+| Round-robin | Cycles through available destinations. |
+| Weighted | Allocates traffic according to configured relative weights. |
+| Latency-based | Selects destinations based on measured latency. |
+| Geographic | Selects destinations according to user location and geographic rules. |
+
+Active-passive routing is the chosen design for OmniCloud because it provides a deterministic failover order and simplifies single-writer database ownership compared with active-active multi-cloud writes. It requires prepared standby infrastructure and a separate data recovery strategy.
+
+### Local failover simulation versus target deployment
+
+The [Python failover simulator](backend/app/failover.py) models the same priority order locally. Three consecutive failed health probes trigger simulated failover; loss of active data readiness can also trigger an immediate switch. The next destination must be healthy and data-ready, and failback requires explicit approval in the simulator. The simulator does not call cloud APIs, and its three-probe threshold is separate from the Cloudflare monitor's retry settings.
+
+Cloudflare handles external health monitoring and traffic steering, but does not automatically provision standby infrastructure, replicate databases or promote a database writer. The Cloudflare configuration is a review-only infrastructure blueprint, with billable provisioning disabled by default. Live cross-cloud failover and recovery have not been deployed or validated.
+
+Reference: [Cloudflare pool health and failover](https://developers.cloudflare.com/load-balancing/understand-basics/health-details/) · [OmniCloud disaster recovery runbook](disaster-recovery/runbook.md).
+
 ## CI/CD and GitOps delivery
 
 ```mermaid
